@@ -1,72 +1,85 @@
 /**
- * PawGuard IoT Telemetry Service
+ * PawGuard IoT Telemetry Service — Production Cloud API Integration
  * ============================================================================
  * Centralized data service layer for pet health and GPS tracking telemetry.
+ * Connects PawGuard Dashboard to PawGuard Cloud REST API backend.
  * 
  * ----------------------------------------------------------------------------
- * 🔌 HOW TO CONNECT YOUR REAL ESP32 HARDWARE LATER:
+ * 🔌 CUSTOMER DEVICE IDENTIFICATION & ASSOCIATION:
  * ----------------------------------------------------------------------------
- * 1. Set `USE_REAL_ESP32 = true` below.
- * 2. Update `ESP32_API_ENDPOINT` with your ESP32 IP address (e.g. "http://192.168.1.100/api/telemetry").
- * 3. Ensure your ESP32 returns a JSON object matching the format specified in `getPetData()`.
- * 
- * Example ESP32 Arduino C++ JSON response format:
- * {
- *   "temperature": 28.75,
- *   "heartRate": 75,
- *   "latitude": 10.996017,
- *   "longitude": 76.999963,
- *   "satellites": 8,
- *   "wifiConnected": true,
- *   "deviceOnline": true,
- *   "batteryPercentage": null
- * }
+ * Customer opens dashboard URL with `?device=PAWGUARD-001`.
+ * The service fetches ONLY the specified device data from the Cloud Backend API.
  * ============================================================================
  */
 
-// Toggle between Demo mode and Real ESP32 HTTP/WebSocket mode
-const USE_REAL_ESP32 = true; 
-const DEFAULT_ESP32_URL = "http://10.113.177.165/data";
-const ESP32_API_ENDPOINT = import.meta.env.VITE_ESP32_API_URL || import.meta.env.VITE_API_BASE_URL || DEFAULT_ESP32_URL;
-const PROXY_API_ENDPOINT = "/esp32-data"; // Vite dev proxy fallback for CORS safety
+// Production Cloud API Base Endpoint Configuration
+const DEFAULT_CLOUD_API = "http://localhost:5000/api";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || DEFAULT_CLOUD_API;
+
+/**
+ * Extract active Device ID from URL parameters (?device=PAWGUARD-001) or localStorage
+ */
+export function getActiveDeviceId() {
+  try {
+    const searchParams = new URLSearchParams(window.location.search);
+    const paramDevice = searchParams.get('device') || searchParams.get('deviceId');
+    if (paramDevice) {
+      const cleanId = paramDevice.trim().toUpperCase();
+      localStorage.setItem('pawguard_active_device', cleanId);
+      return cleanId;
+    }
+  } catch (e) {
+    // Ignore URL parse errors in SSR environments
+  }
+  return localStorage.getItem('pawguard_active_device') || 'PAWGUARD-001';
+}
+
+/**
+ * Save active Device ID selection to localStorage
+ */
+export function setActiveDeviceId(deviceId) {
+  if (deviceId) {
+    localStorage.setItem('pawguard_active_device', deviceId.trim().toUpperCase());
+  }
+}
 
 // Initial Telemetry State
 let telemetryState = {
+  deviceId: getActiveDeviceId(),
   petName: "Buddy",
   breed: "Golden Retriever",
   age: "3 Years",
   weight: "28 kg",
-  temperature: null,          // Real DS18B20 temp reading e.g. 29.00
+  temperature: null,          // Real DS18B20 temp reading e.g. 29.00 °C
   temperatureStatus: "NORMAL",
-  temperatureTrend: "DS18B20 Live",
-  heartRate: null,            // Real MAX30102 BPM reading e.g. null -> "Waiting..."
+  temperatureTrend: "DS18B20 Live Cloud Stream",
+  heartRate: null,            // Real MAX30102 BPM (null -> "Waiting for heart rate...")
   heartRateStatus: "NORMAL",
-  irValue: null,              // Real IR sensor reading e.g. 1077
+  irValue: null,              // Real IR sensor reading
   latitude: null,             // Real GPS Latitude (null -> "Waiting for GPS...")
   longitude: null,            // Real GPS Longitude (null -> "Waiting for GPS...")
   gpsFixed: false,
   gpsStatus: "SEARCHING",     // "GPS FIXED" | "SEARCHING"
   satellites: 0,              // Number of connected satellites
-  hdop: 1.2,                  // Horizontal Dilution of Precision
-  wifiConnected: true,        // Wi-Fi Status
-  wifiSSID: "RITHIK",
-  wifiSignal: "Strong",       // "Strong" | "Medium" | "Weak"
-  wifiRssi: -50,              // dBm
-  deviceOnline: true,         // Device online indicator
-  batteryPercentage: null,    // Explicitly null until ADC voltage monitoring circuit is attached
+  hdop: 1.2,
+  wifiConnected: true,
+  wifiSSID: "PawGuard_Home",
+  wifiSignal: "Strong",
+  wifiRssi: -50,
+  deviceOnline: true,
+  batteryPercentage: null,    // Explicitly null until battery circuit attached
   lastUpdated: new Date().toLocaleTimeString(),
   alerts: [],
   hardware: {
-    deviceModel: "PawGuard ESP32 Wearable",
+    deviceModel: "PawGuard ESP32 Wearable Belt",
     chip: "ESP32-WROOM-32",
     tempSensor: "DS18B20 Waterproof Probe",
     hrSensor: "MAX30102 Pulse Oximeter",
     gpsModule: "NEO-6M GPS Module",
-    firmwareVersion: "v1.4.2-release"
+    firmwareVersion: "v2.0.0-cloud"
   }
 };
 
-// History storage for charts
 let telemetryHistory = [];
 
 /**
@@ -80,231 +93,115 @@ export function getInitialPetData() {
 }
 
 /**
- * Fetch the latest pet telemetry snapshot.
- * In ESP32 Mode: Fetches real JSON telemetry from ESP32 REST Endpoint (http://10.113.177.165/data).
+ * Fetch the latest pet telemetry snapshot from PawGuard Cloud REST API.
  */
-export async function getPetData() {
-  if (USE_REAL_ESP32) {
-    try {
-      let response;
-      try {
-        // Try direct fetch call
-        response = await fetch(ESP32_API_ENDPOINT, { cache: "no-store" });
-      } catch (directErr) {
-        // Fallback to Vite dev server proxy to avoid any potential CORS issues
-        response = await fetch(PROXY_API_ENDPOINT, { cache: "no-store" });
-      }
+export async function getPetData(targetDeviceId = null) {
+  const deviceId = targetDeviceId || getActiveDeviceId();
 
-      if (!response || !response.ok) {
-        throw new Error(`ESP32 endpoint status ${response?.status || 'Network Error'}`);
-      }
+  try {
+    // Construct Cloud Endpoint URL
+    const targetUrl = `${API_BASE_URL.replace(/\/$/, '')}/pet-data?device=${encodeURIComponent(deviceId)}`;
+    
+    const response = await fetch(targetUrl, {
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    });
 
-      const esp32Data = await response.json();
-      const timeStr = new Date().toLocaleTimeString();
+    if (!response.ok) {
+      throw new Error(`Cloud API Status ${response.status}`);
+    }
 
-      // Extract and map ESP32 real JSON fields safely
-      const rawTemp = esp32Data.temperature;
-      const tempVal = (rawTemp !== null && rawTemp !== undefined) ? parseFloat(rawTemp) : null;
+    const data = await response.json();
+    const timeStr = new Date().toLocaleTimeString();
 
-      const rawHr = esp32Data.heartRate;
-      const hrVal = (rawHr !== null && rawHr !== undefined) ? Math.round(rawHr) : null;
+    // Map Cloud JSON fields safely
+    const rawTemp = data.temperature;
+    const tempVal = (rawTemp !== null && rawTemp !== undefined) ? parseFloat(rawTemp) : null;
 
-      const rawLat = esp32Data.latitude;
-      const latVal = (rawLat !== null && rawLat !== undefined) ? parseFloat(rawLat) : null;
+    const rawHr = data.heartRate;
+    const hrVal = (rawHr !== null && rawHr !== undefined && Number(rawHr) > 0) ? Math.round(rawHr) : null;
 
-      const rawLng = esp32Data.longitude;
-      const lngVal = (rawLng !== null && rawLng !== undefined) ? parseFloat(rawLng) : null;
+    const rawLat = data.latitude;
+    const latVal = (rawLat !== null && rawLat !== undefined) ? parseFloat(rawLat) : null;
 
-      const sats = (esp32Data.satellites !== null && esp32Data.satellites !== undefined) ? parseInt(esp32Data.satellites) : 0;
-      const isGpsFixed = esp32Data.gpsFixed === true;
-      const isWifiConn = esp32Data.wifiConnected !== false;
-      const rssiVal = (esp32Data.wifiRSSI !== undefined && esp32Data.wifiRSSI !== null) 
-        ? esp32Data.wifiRSSI 
-        : (esp32Data.wifiRssi ?? -50);
-      const isOnline = esp32Data.deviceOnline !== false;
+    const rawLng = data.longitude;
+    const lngVal = (rawLng !== null && rawLng !== undefined) ? parseFloat(rawLng) : null;
 
-      // Status logic
-      let tempStatus = "NORMAL";
-      if (tempVal !== null && tempVal > 39.2) tempStatus = "WARNING";
+    const sats = (data.satellites !== null && data.satellites !== undefined) ? parseInt(data.satellites) : 0;
+    const isGpsFixed = data.gpsFixed === true;
+    const isOnline = data.deviceOnline !== false;
+    const rssiVal = (data.wifiRssi !== undefined && data.wifiRssi !== null) ? data.wifiRssi : (data.wifiRSSI ?? -50);
 
-      let hrStatus = "NORMAL";
-      if (hrVal !== null && hrVal > 130) hrStatus = "WARNING";
+    let wifiSignalText = "Strong";
+    if (rssiVal < -75) wifiSignalText = "Weak";
+    else if (rssiVal < -65) wifiSignalText = "Medium";
 
-      let wifiSignalText = "Strong";
-      if (rssiVal < -75) wifiSignalText = "Weak";
-      else if (rssiVal < -65) wifiSignalText = "Medium";
+    // Update Telemetry State
+    telemetryState = {
+      ...telemetryState,
+      deviceId: data.deviceId || deviceId,
+      petName: data.petName || "Buddy",
+      breed: data.breed || "Golden Retriever",
+      age: data.age || "3 Years",
+      weight: data.weight || "28 kg",
+      temperature: tempVal,
+      temperatureStatus: data.temperatureStatus || "NORMAL",
+      temperatureTrend: data.temperatureTrend || "DS18B20 Live Cloud Stream",
+      heartRate: hrVal,
+      heartRateStatus: data.heartRateStatus || "NORMAL",
+      irValue: data.irValue ?? null,
+      latitude: latVal,
+      longitude: lngVal,
+      gpsFixed: isGpsFixed,
+      gpsStatus: isGpsFixed ? "GPS FIXED" : "SEARCHING",
+      satellites: sats,
+      wifiConnected: isOnline,
+      wifiSignal: wifiSignalText,
+      wifiRssi: rssiVal,
+      deviceOnline: isOnline,
+      lastUpdated: data.lastUpdated || timeStr,
+      alerts: data.alerts || [],
+      hardware: data.hardware || telemetryState.hardware
+    };
 
-      // Update current telemetry state
-      telemetryState = {
-        ...telemetryState,
-        temperature: tempVal,
-        temperatureStatus: tempStatus,
-        heartRate: hrVal,
-        heartRateStatus: hrStatus,
-        irValue: esp32Data.irValue ?? null,
-        latitude: latVal,
-        longitude: lngVal,
-        gpsFixed: isGpsFixed,
-        gpsStatus: isGpsFixed ? "GPS FIXED" : "SEARCHING",
-        satellites: sats,
-        wifiConnected: isWifiConn,
-        wifiSignal: wifiSignalText,
-        wifiRssi: rssiVal,
-        deviceOnline: isOnline,
-        lastUpdated: timeStr
-      };
+    // Extract History points if provided by cloud backend
+    if (Array.isArray(data.history) && data.history.length > 0) {
+      telemetryHistory = data.history;
+    } else {
+      // Append current point locally
+      const validHrPoint = (hrVal !== null && hrVal > 0) ? hrVal : null;
+      const validLatPoint = (isGpsFixed && latVal !== null) ? latVal : null;
+      const validLngPoint = (isGpsFixed && lngVal !== null) ? lngVal : null;
 
-      // Append real telemetry point to live history buffer
-      // - Temperature: stored if valid reading
-      // - Heart Rate: stored ONLY if valid BPM (> 0), else stored as null
-      // - GPS: stored ONLY if gpsFixed === true, else stored as null
-      const validHrPoint = (hrVal !== null && hrVal !== undefined && hrVal > 0) ? hrVal : null;
-      const validLatPoint = (isGpsFixed && latVal !== null && latVal !== undefined) ? latVal : null;
-      const validLngPoint = (isGpsFixed && lngVal !== null && lngVal !== undefined) ? lngVal : null;
-
-      const newHistoryItem = {
+      telemetryHistory.push({
         time: timeStr,
         temperature: tempVal,
         heartRate: validHrPoint,
         lat: validLatPoint,
         lng: validLngPoint
-      };
-
-      telemetryHistory.push(newHistoryItem);
-      if (telemetryHistory.length > 30) {
-        telemetryHistory.shift();
-      }
-
-      // Sync active alert badges
-      updateAlerts(tempStatus, hrStatus);
-
-      return {
-        ...telemetryState,
-        history: [...telemetryHistory]
-      };
-    } catch (err) {
-      console.warn("⚠️ PawGuard ESP32 Connection Error:", err.message);
-      const timeStr = new Date().toLocaleTimeString();
-      
-      // Graceful error handling: show ESP32 Offline while keeping last readings
-      telemetryState.deviceOnline = false;
-      telemetryState.wifiConnected = false;
-      telemetryState.lastUpdated = timeStr;
-
-      updateAlerts(telemetryState.temperatureStatus, telemetryState.heartRateStatus);
-
-      return {
-        ...telemetryState,
-        history: [...telemetryHistory]
-      };
+      });
+      if (telemetryHistory.length > 30) telemetryHistory.shift();
     }
+
+    return {
+      ...telemetryState,
+      history: [...telemetryHistory]
+    };
+
+  } catch (err) {
+    console.warn(`⚠️ PawGuard Cloud API Sync (${deviceId}):`, err.message);
+    const timeStr = new Date().toLocaleTimeString();
+
+    // Gracefully update state to indicate device offline without throwing uncaught errors
+    telemetryState.deviceOnline = false;
+    telemetryState.wifiConnected = false;
+    telemetryState.lastUpdated = timeStr;
+
+    return {
+      ...telemetryState,
+      history: [...telemetryHistory]
+    };
   }
-
-  return {
-    ...telemetryState,
-    history: [...telemetryHistory]
-  };
-}
-
-/**
- * Updates active alerts list based on current health status
- */
-function updateAlerts(tempStatus, hrStatus) {
-  const alerts = [];
-
-  // 1. Temperature Alert
-  if (telemetryState.temperature === null) {
-    alerts.push({
-      id: "temp-ok",
-      type: "normal",
-      title: "🟢 Temperature Sensor Probe",
-      message: "DS18B20 sensor initialising...",
-      timestamp: "Just now"
-    });
-  } else if (tempStatus === "WARNING") {
-    alerts.push({
-      id: "temp-alert",
-      type: "warning",
-      title: "⚠️ High Body Temperature Alert",
-      message: `DS18B20 detected elevated temp (${telemetryState.temperature} °C). Check pet activity.`,
-      timestamp: "Just now"
-    });
-  } else {
-    alerts.push({
-      id: "temp-ok",
-      type: "normal",
-      title: "🟢 Temperature Normal",
-      message: `DS18B20 sensor reading ${telemetryState.temperature} °C`,
-      timestamp: "Just now"
-    });
-  }
-
-  // 2. Heart Rate Alert
-  if (telemetryState.heartRate === null) {
-    alerts.push({
-      id: "hr-ok",
-      type: "normal",
-      title: "🟢 Heart Rate Sensor",
-      message: "MAX30102 waiting for pulse signal (Place finger/sensor)...",
-      timestamp: "Just now"
-    });
-  } else if (hrStatus === "WARNING") {
-    alerts.push({
-      id: "hr-alert",
-      type: "warning",
-      title: "⚠️ Elevated Heart Rate Alert",
-      message: `MAX30102 detected elevated pulse (${telemetryState.heartRate} BPM).`,
-      timestamp: "Just now"
-    });
-  } else {
-    alerts.push({
-      id: "hr-ok",
-      type: "normal",
-      title: "🟢 Heart Rate Data Available",
-      message: `MAX30102 reading nominal (${telemetryState.heartRate} BPM)`,
-      timestamp: "Just now"
-    });
-  }
-
-  // 3. GPS Alert
-  if (telemetryState.gpsFixed) {
-    alerts.push({
-      id: "gps-ok",
-      type: "normal",
-      title: "🟢 GPS Fixed",
-      message: `NEO-6M Lock (${telemetryState.satellites} Satellites Active)`,
-      timestamp: "Just now"
-    });
-  } else {
-    alerts.push({
-      id: "gps-searching",
-      type: "normal",
-      title: "🟢 GPS Searching",
-      message: `NEO-6M acquiring satellite lock (${telemetryState.satellites} Satellites connected)`,
-      timestamp: "Just now"
-    });
-  }
-
-  // 4. Wi-Fi & ESP32 Alert
-  if (telemetryState.deviceOnline) {
-    alerts.push({
-      id: "device-ok",
-      type: "normal",
-      title: "🟢 ESP32 Online",
-      message: `ESP32 Wi-Fi connected (${telemetryState.wifiRssi} dBm)`,
-      timestamp: "Just now"
-    });
-  } else {
-    alerts.push({
-      id: "device-offline",
-      type: "warning",
-      title: "⚠️ ESP32 Offline",
-      message: `Unable to reach ${ESP32_API_ENDPOINT}. Check ESP32 power, Wi-Fi network connection, or Netlify environment variables.`,
-      timestamp: "Just now"
-    });
-  }
-
-  telemetryState.alerts = alerts;
 }
 
 /**
@@ -320,15 +217,15 @@ export function subscribeToPetData(callback, intervalMs = 2500) {
     callback(data);
   }, intervalMs);
 
-  // Return unsubscribe function
   return () => clearInterval(intervalId);
 }
 
 /**
- * Helper to build Google Maps direct dynamic link from latitude/longitude
+ * Helper to build Google Maps direct link from latitude/longitude
  */
 export function getGoogleMapsUrl(lat, lng) {
-  const safeLat = lat || 10.996017;
-  const safeLng = lng || 76.999963;
-  return `https://www.google.com/maps/search/?api=1&query=${safeLat},${safeLng}`;
+  if (lat !== null && lat !== undefined && lng !== null && lng !== undefined) {
+    return `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  }
+  return "https://www.google.com/maps";
 }

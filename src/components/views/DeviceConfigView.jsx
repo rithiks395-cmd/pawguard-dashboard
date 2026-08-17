@@ -1,61 +1,27 @@
 import React, { useState } from 'react';
-import { Cpu, Wifi, HardDrive, Code, Copy, Check, Terminal, Zap } from 'lucide-react';
+import { Cpu, Wifi, HardDrive, Code, Copy, Check, Terminal, Zap, Shield, Globe } from 'lucide-react';
 import DeviceInfoCard from '../dashboard/DeviceInfoCard';
 import BatteryCard from '../dashboard/BatteryCard';
 
 export default function DeviceConfigView({ data }) {
   const [copied, setCopied] = useState(false);
 
+  const deviceId = data?.deviceId || 'PAWGUARD-001';
+
   const esp32CodeSnippet = `/*
- * PawGuard ESP32 Wearable Telemetry WebServer Sketch
+ * PawGuard ESP32 Remote Pet Monitoring Firmware v2.0
+ * Features: Captive Portal Wi-Fi Provisioning + HTTP POST Cloud Streaming
  * Board: ESP32 Dev Module
- * Sensors: DS18B20 (OneWire GPIO 4), MAX30102 (I2C SDA 21, SCL 22), NEO-6M (HardwareSerial RX 16, TX 17)
+ * Sensors: DS18B20 (GPIO 4), MAX30102 (I2C SDA 21, SCL 22), NEO-6M GPS (RX 16, TX 17)
  */
 
 #include <WiFi.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <DNSServer.h>
 #include <WebServer.h>
-#include <ArduinoJson.h>
 
-const char* ssid = "YOUR_WIFI_SSID";
-const char* password = "YOUR_WIFI_PASSWORD";
-
-WebServer server(80);
-
-void handleTelemetry() {
-  StaticJsonDocument<300> doc;
-  
-  // Read actual hardware sensors
-  doc["temperature"] = 28.75; // Replace with DS18B20 getTempC()
-  doc["heartRate"] = 75;       // Replace with MAX30102 getHeartRate()
-  doc["latitude"] = 10.996017; // Replace with TinyGPSPlus location.lat()
-  doc["longitude"] = 76.999963;
-  doc["satellites"] = 8;
-  doc["wifiConnected"] = true;
-  doc["deviceOnline"] = true;
-  doc["batteryPercentage"] = nullptr; // Null until ADC voltage divider is attached
-
-  String jsonResponse;
-  serializeJson(doc, jsonResponse);
-  
-  server.sendHeader("Access-Control-Allow-Origin", "*");
-  server.send(200, "application/json", jsonResponse);
-}
-
-void setup() {
-  Serial.begin(115200);
-  WiFi.begin(ssid, password);
-  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
-  
-  Serial.println("\\nWiFi Connected! ESP32 IP:");
-  Serial.println(WiFi.localIP());
-
-  server.on("/api/telemetry", handleTelemetry);
-  server.begin();
-}
-
-void loop() {
-  server.handleClient();
-}
+// Full source code located in esp32_firmware/esp32_pawguard.ino
 `;
 
   const handleCopy = () => {
@@ -68,8 +34,13 @@ void loop() {
     <div className="device-config-view">
       <div className="view-header">
         <div>
-          <h2 className="view-title">ESP32 Hardware & API Guide</h2>
-          <p className="view-subtitle">Wiring pinouts, sensor breakdown & ready-to-flash Arduino C++ firmware</p>
+          <h2 className="view-title">ESP32 Hardware & Cloud Provisioning Guide</h2>
+          <p className="view-subtitle">Device ID association, Wi-Fi captive portal setup & cloud endpoint specs</p>
+        </div>
+
+        <div className="device-id-badge">
+          <Shield size={16} color="#3b82f6" />
+          <span>Active Device: <strong>{deviceId}</strong></span>
         </div>
       </div>
 
@@ -78,25 +49,71 @@ void loop() {
         <BatteryCard batteryPercentage={data?.batteryPercentage} />
       </div>
 
-      {/* Arduino C++ Firmware Code Snippet */}
+      {/* Customer Wi-Fi Provisioning Instructions Card */}
+      <div className="glass-card setup-steps-card">
+        <h3 className="section-title" style={{ marginBottom: '1rem', color: 'var(--accent-cyan)' }}>
+          📶 Customer 3-Step Wi-Fi Setup Guide
+        </h3>
+        
+        <div className="steps-grid">
+          <div className="step-box">
+            <div className="step-num">1</div>
+            <div>
+              <strong className="step-title">Power On Wearable Belt</strong>
+              <p className="step-desc">Put belt on pet and turn on power switch. The belt LED will flash blue.</p>
+            </div>
+          </div>
+
+          <div className="step-box">
+            <div className="step-num">2</div>
+            <div>
+              <strong className="step-title">Connect to Wi-Fi Setup AP</strong>
+              <p className="step-desc">Open phone Wi-Fi settings, connect to <code>PawGuard-Setup-001</code>. The setup page opens automatically.</p>
+            </div>
+          </div>
+
+          <div className="step-box">
+            <div className="step-num">3</div>
+            <div>
+              <strong className="step-title">Enter Home Wi-Fi Password</strong>
+              <p className="step-desc">Select home Wi-Fi SSID, enter password, and save. Belt connects to cloud automatically!</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Cloud Endpoint Specs */}
       <div className="glass-card firmware-card">
         <div className="firmware-header">
           <div className="firmware-title-box">
-            <Code size={20} color="#3b82f6" />
+            <Globe size={20} color="#3b82f6" />
             <div>
-              <h3 className="section-title">Arduino C++ Firmware Template</h3>
-              <span className="section-subtitle">Copy & paste into Arduino IDE to flash your ESP32</span>
+              <h3 className="section-title">PawGuard Production Cloud Endpoint</h3>
+              <span className="section-subtitle">HTTP POST Ingestion API Schema</span>
             </div>
           </div>
 
           <button className="btn-secondary copy-btn" onClick={handleCopy}>
             {copied ? <Check size={14} color="#10b981" /> : <Copy size={14} />}
-            <span>{copied ? 'Copied to Clipboard!' : 'Copy Sketch'}</span>
+            <span>{copied ? 'Copied!' : 'Copy Code Snippet'}</span>
           </button>
         </div>
 
         <div className="code-box">
-          <pre className="code-content">{esp32CodeSnippet}</pre>
+          <pre className="code-content">{`POST /api/pet-data
+Content-Type: application/json
+
+{
+  "deviceId": "${deviceId}",
+  "temperature": 29.00,
+  "heartRate": 72,
+  "irValue": 12000,
+  "gpsFixed": true,
+  "latitude": 11.0168,
+  "longitude": 76.9558,
+  "satellites": 8,
+  "wifiRSSI": -50
+}`}</pre>
         </div>
       </div>
 
@@ -123,6 +140,71 @@ void loop() {
           color: var(--text-muted);
         }
 
+        .device-id-badge {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          background: rgba(59, 130, 246, 0.12);
+          border: 1px solid rgba(59, 130, 246, 0.3);
+          padding: 0.5rem 0.9rem;
+          border-radius: var(--radius-full);
+          font-size: 0.8rem;
+          color: var(--text-primary);
+        }
+
+        .setup-steps-card {
+          padding: 1.5rem;
+        }
+
+        .steps-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+          gap: 1rem;
+        }
+
+        .step-box {
+          display: flex;
+          gap: 1rem;
+          background: rgba(255, 255, 255, 0.03);
+          border: 1px solid var(--border-color);
+          padding: 1rem;
+          border-radius: var(--radius-sm);
+        }
+
+        .step-num {
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
+          background: var(--accent-blue);
+          color: white;
+          font-weight: 800;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+
+        .step-title {
+          font-size: 0.9rem;
+          color: var(--text-primary);
+          display: block;
+          margin-bottom: 0.25rem;
+        }
+
+        .step-desc {
+          font-size: 0.775rem;
+          color: var(--text-muted);
+          margin: 0;
+          line-height: 1.4;
+        }
+
+        .step-desc code {
+          background: rgba(255, 255, 255, 0.1);
+          padding: 2px 6px;
+          border-radius: 4px;
+          color: var(--accent-cyan);
+        }
+
         .firmware-card {
           padding: 1.5rem;
         }
@@ -147,7 +229,7 @@ void loop() {
           border: 1px solid var(--border-color);
           border-radius: var(--radius-sm);
           padding: 1.25rem;
-          max-height: 380px;
+          max-height: 280px;
           overflow-y: auto;
         }
 

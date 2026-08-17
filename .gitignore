@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Environment Variables & Secrets
+.env
+.env.local
+.env.*.local
+
+# Production Build Output
+dist/
+build/
+
+# Local Fallback Database & Logs
+db_fallback.json
+*.log
+npm-debug.log*
+
+# System & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

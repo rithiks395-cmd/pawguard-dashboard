@@ -48,10 +48,10 @@ export default function LocationMap({ data }) {
   
   const rawLat = data?.latitude;
   const rawLng = data?.longitude;
-  const hasGps = (rawLat !== null && rawLat !== undefined) && (rawLng !== null && rawLng !== undefined);
+  const hasGps = (data?.gpsFixed === true) && (rawLat !== null && rawLat !== undefined) && (rawLng !== null && rawLng !== undefined);
   
-  const latDisplay = hasGps ? parseFloat(rawLat).toFixed(6) : "Waiting for GPS...";
-  const lngDisplay = hasGps ? parseFloat(rawLng).toFixed(6) : "Waiting for GPS...";
+  const latDisplay = hasGps ? parseFloat(rawLat).toFixed(6) : "Waiting for GPS fix...";
+  const lngDisplay = hasGps ? parseFloat(rawLng).toFixed(6) : "Waiting for GPS fix...";
   
   const lat = hasGps ? parseFloat(rawLat) : 10.996017;
   const lng = hasGps ? parseFloat(rawLng) : 76.999963;

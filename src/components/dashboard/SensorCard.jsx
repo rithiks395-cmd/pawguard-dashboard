@@ -17,24 +17,25 @@ import { getGoogleMapsUrl } from '../../services/petDataService';
 export default function SensorCardGrid({ data }) {
   const tempVal = (data?.temperature !== null && data?.temperature !== undefined) 
     ? `${parseFloat(data.temperature).toFixed(2)} °C` 
-    : "Waiting...";
+    : "Waiting for temp...";
   const tempStatus = data?.temperatureStatus || "NORMAL";
   
-  const hrVal = (data?.heartRate !== null && data?.heartRate !== undefined) 
+  const hrVal = (data?.heartRate !== null && data?.heartRate !== undefined && Number(data.heartRate) > 0) 
     ? `${data.heartRate} BPM` 
-    : "Waiting...";
+    : "Waiting for heart rate";
   const hrStatus = data?.heartRateStatus || "NORMAL";
 
-  const hasGps = (data?.latitude !== null && data?.latitude !== undefined) && 
+  const hasGps = (data?.gpsFixed === true) && 
+                 (data?.latitude !== null && data?.latitude !== undefined) && 
                  (data?.longitude !== null && data?.longitude !== undefined);
-  const latVal = hasGps ? parseFloat(data.latitude).toFixed(6) : "Waiting for GPS...";
-  const lngVal = hasGps ? parseFloat(data.longitude).toFixed(6) : "Waiting for GPS...";
+  const latVal = hasGps ? parseFloat(data.latitude).toFixed(6) : "Waiting for GPS fix...";
+  const lngVal = hasGps ? parseFloat(data.longitude).toFixed(6) : "Waiting for GPS fix...";
   
-  const gpsStatus = data?.gpsFixed ? "GPS FIXED" : (data?.gpsStatus || "SEARCHING");
+  const gpsStatus = data?.gpsFixed ? "GPS FIXED" : "GPS SEARCHING";
   const mapsUrl = hasGps ? getGoogleMapsUrl(data.latitude, data.longitude) : "https://www.google.com/maps";
 
-  const isOnline = data?.deviceOnline ?? true;
-  const wifiConnected = data?.wifiConnected ?? true;
+  const isOnline = data?.deviceOnline ?? false;
+  const wifiConnected = (data?.wifiConnected ?? false) && isOnline;
 
   return (
     <div className="grid-4 sensor-cards-grid">

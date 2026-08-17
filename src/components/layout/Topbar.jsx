@@ -18,6 +18,11 @@ export default function Topbar({ data, isRefreshing, onRefresh, onToggleMobileNa
       </div>
 
       <div className="topbar-right">
+        {/* Device ID Badge */}
+        <div className="device-id-chip">
+          <span className="device-id-text">{data?.deviceId || 'PAWGUARD-001'}</span>
+        </div>
+
         {/* Device Status Badge */}
         <div className={`device-status-chip ${isOnline ? 'online' : 'offline'}`}>
           <span className={`status-dot ${isOnline ? 'pulse' : ''}`} />
@@ -102,6 +107,20 @@ export default function Topbar({ data, isRefreshing, onRefresh, onToggleMobileNa
           display: flex;
           align-items: center;
           gap: 1rem;
+        }
+
+        .device-id-chip {
+          display: flex;
+          align-items: center;
+          padding: 0.35rem 0.75rem;
+          border-radius: var(--radius-sm);
+          font-size: 0.75rem;
+          font-weight: 800;
+          font-family: monospace;
+          background: rgba(59, 130, 246, 0.12);
+          border: 1px solid rgba(59, 130, 246, 0.3);
+          color: #3b82f6;
+          letter-spacing: 0.05em;
         }
 
         .device-status-chip {
